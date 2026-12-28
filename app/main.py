@@ -3,7 +3,7 @@
 import logging
 import os
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 import sentry_sdk
 from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, Request, Response, status
@@ -14,6 +14,8 @@ from fastapi.templating import Jinja2Templates
 from joserfc import jwt
 from oauthlib.oauth2 import InvalidGrantError
 from requests_oauthlib import OAuth2Session
+from sentry_sdk.integrations.logging import LoggingIntegration
+from sentry_sdk.types import DataCollectionUserOptions
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
@@ -176,16 +178,52 @@ templates.env.globals.update(global_context=global_context)  # type: ignore[bad-
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
+# Equivalent of the 2.x send_default_pii=False behaviour, per Sentry's 3.0 migration guide.
+_SENTRY_DENYLIST: Any = {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]}
+SENTRY_DATA_COLLECTION: DataCollectionUserOptions = {
+    "user_info": False,
+    "http_bodies": [],
+    "database_query_data": False,
+    "queues": False,
+    "graphql": {"document": False, "variables": False},
+    "gen_ai": {"inputs": False, "outputs": False},
+    "mcp": {"inputs": False, "outputs": False},
+    "http_headers": {"request": _SENTRY_DENYLIST},
+    "cookies": _SENTRY_DENYLIST,
+    "url_query_params": _SENTRY_DENYLIST,
+    "stack_frame_variables": {"mode": "denylist"},
+}
+
+
+def sentry_traces_sampler(sampling_context: Any) -> float:
+    """
+    Sample 30% of requests, and nothing else.
+
+    SDK 3.x turns any span started outside a request (background tasks,
+    startup queries) into its own transaction. 2.x dropped those.
+    """
+    if (sampling_context.get("transaction_context") or {}).get("op") != "http.server":
+        return 0.0
+    parent_sampled = sampling_context.get("parent_sampled")
+    if parent_sampled is not None:
+        return float(parent_sampled)
+    return 0.3
+
+
 if Settings().telemetry.enable:
     sentry_sdk.init(
         dsn=Settings().telemetry.url,
-        # Set traces_sample_rate to 1.0 to capture 100%
-        # of transactions for performance monitoring.
-        traces_sample_rate=0.3,
-        # Set profiles_sample_rate to 1.0 to profile 100%
-        # of sampled transactions.
-        # We recommend adjusting this value in production.
-        profiles_sample_rate=0.3,
+        # No longer on by default in 3.x. Without event_level, logger.error()
+        # and logger.exception() calls never reach Sentry.
+        integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
+        attach_stacktrace=False,
+        traces_sampler=sentry_traces_sampler,
+        # Profile 30% of sessions, only while a sampled trace is active.
+        profile_session_sample_rate=0.3,
+        profile_lifecycle="trace",
+        # SDK 3.x collects far more by default (request bodies, user info,
+        # unscrubbed local variables). We handle student records, so opt out.
+        data_collection=SENTRY_DATA_COLLECTION,
         environment=Settings().telemetry.env,
     )
 

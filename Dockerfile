@@ -1,5 +1,5 @@
 
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm AS base
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm AS base
 
 # Set the working directory in the container
 WORKDIR /src
