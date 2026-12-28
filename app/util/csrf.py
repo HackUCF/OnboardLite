@@ -86,7 +86,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             try:
                 import sentry_sdk
 
-                with sentry_sdk.push_scope() as scope:
+                with sentry_sdk.new_scope() as scope:
                     scope.set_tag("csrf_violation", "true")
                     sentry_sdk.capture_message(msg, level="error")
             except ImportError:

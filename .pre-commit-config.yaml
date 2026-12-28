@@ -1,9 +1,9 @@
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.5.1
+    rev: v0.17.8
     hooks:
       - id: ruff-format
-      - id: ruff
+      - id: ruff-check
         exclude: ^tests/codegen/snapshots/python/
         args: [--select, I, "--fix"]
       - id: ruff-format
@@ -24,11 +24,11 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.6.0
+    rev: v6.0.0
     hooks:
       - id: check-merge-conflict
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.18.4
+    rev: v8.30.1
     hooks:
       - id: gitleaks
         args: ["--baseline-path", ".github/workflows/gitleaks-baseline.json"]
